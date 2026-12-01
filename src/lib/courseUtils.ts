@@ -234,8 +234,24 @@ export async function fetchStudentNextChapters(
   return nextChapters;
 }
 
+export interface UpcomingExamInfo {
+  level: string;
+  chapters: string; // e.g. "1-5" or "6-10"
+  examNumber: number; // 1 or 2
+}
+
+export interface UpcomingClassInfo {
+  type: ClassType;
+  examInfo?: UpcomingExamInfo;
+}
+
 export async function fetchUpcomingClassType(studentName: string): Promise<ClassType> {
-  if (!studentName) return 'Grammar';
+  const info = await fetchUpcomingClassInfo(studentName);
+  return info.type;
+}
+
+export async function fetchUpcomingClassInfo(studentName: string): Promise<UpcomingClassInfo> {
+  if (!studentName) return { type: 'Grammar' };
 
   const cleanName = cleanStudentName(studentName);
   const safeName = cleanName.replace(/['"]/g, '');
@@ -251,7 +267,7 @@ export async function fetchUpcomingClassType(studentName: string): Promise<Class
   }
 
   if (courseType === 'Conversation Club') {
-    return 'Club';
+    return { type: 'Club' };
   }
   
   const now = new Date();
@@ -302,7 +318,7 @@ export async function fetchUpcomingClassType(studentName: string): Promise<Class
   }
 
   if (!classes || classes.length === 0) {
-    return 'Grammar';
+    return { type: 'Grammar' };
   }
 
   // Check for Exam requirement
@@ -385,7 +401,13 @@ export async function fetchUpcomingClassType(studentName: string): Promise<Class
       // If there is no in-person exam class AND no completed/bypassed online exam after chapter 5 or 10, next MUST be Exam
       const hasValidExamClass = lastExam && examDateTimeMs >= grammarDateTimeMs;
       if (!hasCompletedSubmission && !hasValidExamClass) {
-        return 'Exam';
+        const examNumber = lastGrammar.class_chapter === '5' ? 1 : 2;
+        const chapters = lastGrammar.class_chapter === '5' ? '1-5' : '6-10';
+        const level = lastGrammar.class_level || 'Beginner';
+        return {
+          type: 'Exam',
+          examInfo: { level, chapters, examNumber },
+        };
       }
     }
   }
@@ -394,7 +416,7 @@ export async function fetchUpcomingClassType(studentName: string): Promise<Class
   const weeklyClasses = classes.filter(c => c.date >= start && c.date <= end && c.class_type !== 'Exam');
 
   if (weeklyClasses.length === 0) {
-    return 'Grammar';
+    return { type: 'Grammar' };
   }
 
   // Sort them so we see the most recent
@@ -402,14 +424,14 @@ export async function fetchUpcomingClassType(studentName: string): Promise<Class
   const lastWeeklyClassType = weeklyClasses[0].class_type;
 
   if (lastWeeklyClassType === 'Grammar') {
-    return 'Reading';
+    return { type: 'Reading' };
   } else if (lastWeeklyClassType === 'Reading') {
-    return 'Listening';
+    return { type: 'Listening' };
   } else if (lastWeeklyClassType === 'Club' || lastWeeklyClassType === 'Club (Listening)') {
-    return 'Club (Reading)';
+    return { type: 'Club (Reading)' };
   } else if (lastWeeklyClassType === 'Club (Reading)') {
-    return 'Club (Listening)';
+    return { type: 'Club (Listening)' };
   } else {
-    return 'Grammar';
+    return { type: 'Grammar' };
   }
 }

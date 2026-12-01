@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Link } from "react-router-dom"
 import { useAuth } from "@/contexts/AuthContext"
 import { toLocalDate, getTimeZoneLabel } from "@/lib/dateUtils"
-import { fetchUpcomingClassType, ClassType, getNextLevel, cleanStudentName } from "@/lib/courseUtils"
+import { fetchUpcomingClassInfo, ClassType, UpcomingExamInfo, getNextLevel, cleanStudentName } from "@/lib/courseUtils"
 import { stripWhiteboardTag } from "@/lib/whiteboardUtils"
 import { UnlockExamDialog } from "@/components/UnlockExamDialog"
 import { ReadOnlyCalendar } from "@/components/calendar/ReadOnlyCalendar"
@@ -46,6 +46,7 @@ type NextChapterInfo = {
 type EnrichedClass = ClassRow & {
   studentChapters: Record<string, Partial<Record<ClassType, NextChapterInfo>>>
   upcomingClassTypes: Record<string, ClassType | undefined>
+  upcomingExamInfos: Record<string, UpcomingExamInfo | undefined>
   _localDate: Date
   student_names: string[]
   group_classes: ClassRow[]
@@ -286,25 +287,33 @@ export default function TeacherSchedule() {
       return { ...cls, studentChapters, _localDate, studentNotes }
     })
 
-    // Fetch upcoming types for each unique student efficiently
+    // Fetch upcoming types and exam details for each unique student efficiently
     const upcomingTypes: Record<string, ClassType> = {}
+    const upcomingExams: Record<string, UpcomingExamInfo | undefined> = {}
     await Promise.all(studentNames.map(async name => {
       if (name) {
-        upcomingTypes[name] = await fetchUpcomingClassType(name)
+        const info = await fetchUpcomingClassInfo(name)
+        upcomingTypes[name] = info.type
+        if (info.examInfo) {
+          upcomingExams[name] = info.examInfo
+        }
       }
     }))
 
     const finalEnriched: EnrichedClass[] = enriched.map(cls => {
       const actualStudents = cls.student_names?.length > 0 ? cls.student_names : [cls.student_name];
       const classUpcomingTypes: Record<string, ClassType | undefined> = {};
+      const classUpcomingExamInfos: Record<string, UpcomingExamInfo | undefined> = {};
       
       for (const student of actualStudents) {
         classUpcomingTypes[student] = upcomingTypes[student];
+        classUpcomingExamInfos[student] = upcomingExams[student];
       }
 
       return {
         ...cls,
-        upcomingClassTypes: classUpcomingTypes
+        upcomingClassTypes: classUpcomingTypes,
+        upcomingExamInfos: classUpcomingExamInfos
       };
     })
 
@@ -423,6 +432,7 @@ export default function TeacherSchedule() {
                     {(cls.student_names?.length > 0 ? cls.student_names : [cls.student_name]).map((student) => {
                       const studentClean = cleanStudentName(student);
                       const upType = cls.upcomingClassTypes?.[student] || cls.upcomingClassTypes?.[studentClean];
+                      const examInfo = cls.upcomingExamInfos?.[student] || cls.upcomingExamInfos?.[studentClean];
                       const sChaps = cls.studentChapters?.[student] || cls.studentChapters?.[studentClean] || {};
                       const isMulti = (cls.student_names?.length || 0) > 1;
                       
@@ -433,6 +443,11 @@ export default function TeacherSchedule() {
                              {upType && (
                                <Badge variant={upType === 'Grammar' ? 'default' : (upType === 'Exam' ? 'destructive' : 'secondary')} className="uppercase">
                                  {upType}
+                               </Badge>
+                             )}
+                             {upType === 'Exam' && examInfo && (
+                               <Badge variant="outline" className="border-destructive/40 text-destructive bg-destructive/5 font-semibold">
+                                 {examInfo.level} • Chapters {examInfo.chapters}
                                </Badge>
                              )}
                              {upType !== 'Exam' && Object.entries(sChaps).map(

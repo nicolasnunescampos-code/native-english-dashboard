@@ -5,7 +5,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { MessageSquare, Calendar, BellRing, X, Sparkles, CheckCircle2, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { format } from 'date-fns';
+import { format, addDays, subDays } from 'date-fns';
+import { toLocalDate, formatClassTime } from '@/lib/dateUtils';
 import { playMessageSound, playClassSound } from '@/utils/notificationSounds';
 import {
   triggerDeviceNotification,
@@ -161,9 +162,19 @@ export const TeacherNotifier: React.FC = () => {
     playClassSound();
 
     const title = classInfo.title || 'Aula Agendada';
-    const dateStr = classInfo.date ? new Date(classInfo.date + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
     const timeStr = classInfo.start_time || classInfo.time || '';
-    const dateTimeDesc = dateStr && timeStr ? `${dateStr} às ${timeStr}` : dateStr || timeStr || 'Em breve';
+    const tz = classInfo.timezone || 'America/Sao_Paulo';
+    let dateTimeDesc = 'Em breve';
+    if (classInfo.date && timeStr) {
+      const localDate = toLocalDate(classInfo.date, timeStr, tz);
+      if (!isNaN(localDate.getTime())) {
+        dateTimeDesc = `${format(localDate, 'dd/MM')} às ${format(localDate, 'HH:mm')}`;
+      }
+    } else if (classInfo.date) {
+      dateTimeDesc = new Date(classInfo.date + 'T00:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    } else if (timeStr) {
+      dateTimeDesc = timeStr;
+    }
     const student = classInfo.student_name || 'Aluno';
 
     // 1. Native Mobile / OS System Notification
@@ -289,38 +300,36 @@ export const TeacherNotifier: React.FC = () => {
 
     const checkTeacherUpcomingClasses = async () => {
       try {
-        const todayStr = format(new Date(), 'yyyy-MM-dd');
+        const now = new Date();
+        const yesterdayStr = format(subDays(now, 1), 'yyyy-MM-dd');
+        const todayStr = format(now, 'yyyy-MM-dd');
+        const tomorrowStr = format(addDays(now, 1), 'yyyy-MM-dd');
 
-        // Fetch classes for today
+        // Fetch classes around today (handles timezone date boundaries)
         const { data: classesData } = await supabase
           .from('classes')
           .select('*, teachers(meet_link)')
-          .eq('date', todayStr)
+          .in('date', [yesterdayStr, todayStr, tomorrowStr])
           .or(`teacher_id.eq.${user?.id},title.eq.${teacherName},title.ilike.%- ${teacherName}%`);
 
         if (!classesData || classesData.length === 0) return;
 
-        const now = new Date();
-
         for (const cls of classesData) {
+          if (cls.status === 'cancelled' || cls.status === 'rescheduled') continue;
           const timeStr = cls.start_time || cls.time;
           if (!timeStr) continue;
 
-          let cleanTime = timeStr.includes('T')
-            ? timeStr.split('T')[1].substring(0, 5)
-            : timeStr.trim().substring(0, 5);
-
-          const [h, m] = cleanTime.split(':').map(Number);
-          if (isNaN(h) || isNaN(m)) continue;
-
-          const classDate = new Date();
-          classDate.setHours(h, m, 0, 0);
+          const tz = cls.timezone || 'America/Sao_Paulo';
+          const classDate = toLocalDate(cls.date, timeStr, tz);
+          if (isNaN(classDate.getTime())) continue;
 
           const diffMinutes = Math.round((classDate.getTime() - now.getTime()) / (1000 * 60));
 
           // Trigger reminder if class starts within 1 to 30 minutes
           if (diffMinutes > 0 && diffMinutes <= 30) {
-            const reminderKey = `teacher_class_reminder_30m_${cls.id}_${todayStr}`;
+            const localTimeStr = formatClassTime(cls.date, timeStr, tz);
+            const localDateKey = format(classDate, 'yyyy-MM-dd');
+            const reminderKey = `teacher_class_reminder_30m_${cls.id}_${localDateKey}`;
             if (!localStorage.getItem(reminderKey)) {
               localStorage.setItem(reminderKey, 'true');
 
@@ -332,7 +341,7 @@ export const TeacherNotifier: React.FC = () => {
               // 1. Native Mobile / OS System Notification
               await triggerDeviceNotification({
                 title: '⏰ Sua aula começa em 30 minutos!',
-                body: `Aluno: ${student} às ${cleanTime}.\nToque para abrir o link da aula.`,
+                body: `Aluno: ${student} às ${localTimeStr}.\nToque para abrir o link da aula.`,
                 icon: '/pwa-192x192.png',
                 badge: '/pwa-192x192.png',
                 tag: `teacher-class-reminder-30m-${cls.id}`,
@@ -371,7 +380,7 @@ export const TeacherNotifier: React.FC = () => {
                         Aluno: <strong className="text-foreground">{student}</strong>
                       </p>
                       <p className="text-muted-foreground font-medium">
-                        Horário: <span className="font-bold text-primary">{cleanTime}</span>
+                        Horário: <span className="font-bold text-primary">{localTimeStr}</span>
                       </p>
                     </div>
 

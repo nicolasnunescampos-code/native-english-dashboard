@@ -27,9 +27,10 @@ import {
 } from '@/components/ui/dialog';
 import {
   fetchStudentNextChapters,
-  fetchUpcomingClassType,
+  fetchUpcomingClassInfo,
   NextChapterInfo,
   ClassType,
+  UpcomingExamInfo,
 } from '@/lib/courseUtils';
 import { UnlockExamDialog } from '@/components/UnlockExamDialog';
 import { NativeQuestLeaderboardCard } from '@/components/grammar-rush/NativeQuestLeaderboardCard';
@@ -161,6 +162,7 @@ export default function TeacherStudents() {
   const [history, setHistory] = useState<Class[]>([]);
   const [nextChapters, setNextChapters] = useState<Partial<Record<ClassType, NextChapterInfo>>>({});
   const [upcomingClassType, setUpcomingClassType] = useState<ClassType | null>(null);
+  const [upcomingExamInfo, setUpcomingExamInfo] = useState<UpcomingExamInfo | null>(null);
   const [examSubmissions, setExamSubmissions] = useState<ExamSubmission[]>([]);
   const [speakingAttempts, setSpeakingAttempts] = useState<SpeakingAttempt[]>([]);
   const [grammarSessions, setGrammarSessions] = useState<GrammarGameSession[]>([]);
@@ -369,7 +371,7 @@ export default function TeacherStudents() {
         .order('date', { ascending: false });
 
       const chaptersPromise = fetchStudentNextChapters(studentName);
-      const upcomingTypePromise = fetchUpcomingClassType(studentName);
+      const upcomingInfoPromise = fetchUpcomingClassInfo(studentName);
 
       const speakingPromise = supabase
         .from('student_speaking_attempts')
@@ -400,11 +402,11 @@ export default function TeacherStudents() {
             .order('created_at', { ascending: false })
             .limit(200);
 
-      const [classesRes, chaptersRes, upcomingTypeRes, speakingRes, examsRes, grammarRes] =
+      const [classesRes, chaptersRes, upcomingInfoRes, speakingRes, examsRes, grammarRes] =
         await Promise.all([
           classesPromise,
           chaptersPromise,
-          upcomingTypePromise,
+          upcomingInfoPromise,
           speakingPromise,
           examsPromise,
           grammarPromise,
@@ -412,7 +414,8 @@ export default function TeacherStudents() {
 
       setHistory(classesRes.data || []);
       setNextChapters(chaptersRes || {});
-      setUpcomingClassType(upcomingTypeRes || null);
+      setUpcomingClassType(upcomingInfoRes?.type || null);
+      setUpcomingExamInfo(upcomingInfoRes?.examInfo || null);
       setSpeakingAttempts((speakingRes.data as SpeakingAttempt[]) || []);
       setExamSubmissions((examsRes.data as ExamSubmission[]) || []);
 
@@ -1060,6 +1063,9 @@ export default function TeacherStudents() {
                 </span>
                 <span className="font-bold text-primary text-sm">
                   {upcomingClassType}
+                  {upcomingClassType === 'Exam' && upcomingExamInfo
+                    ? ` (${upcomingExamInfo.level} • Ch. ${upcomingExamInfo.chapters})`
+                    : ''}
                 </span>
               </div>
             )}

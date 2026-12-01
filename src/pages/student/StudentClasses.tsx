@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { fetchStudentNextChapters, NextChapterInfo, ClassType } from '@/lib/courseUtils';
+import { fetchStudentNextChapters, fetchUpcomingClassInfo, NextChapterInfo, ClassType, UpcomingClassInfo } from '@/lib/courseUtils';
 import { supabase, Class } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { format, parseISO } from 'date-fns';
@@ -41,7 +41,9 @@ const StudentClasses: React.FC = () => {
   const [classes, setClasses] = useState<Class[]>([]);
   const [calendarKey, setCalendarKey] = useState(0);
   const [nextChapters, setNextChapters] = useState<Partial<Record<ClassType, NextChapterInfo>>>({});
+  const [upcomingClassInfo, setUpcomingClassInfo] = useState<UpcomingClassInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [reschedulingId, setReschedulingId] = useState<number | null>(null);
 
   useEffect(() => {
     const fetchClasses = async () => {
@@ -82,8 +84,12 @@ const StudentClasses: React.FC = () => {
         );
         setClasses(validClasses);
 
-        const chapters = await fetchStudentNextChapters(studentName);
+        const [chapters, upcomingInfo] = await Promise.all([
+          fetchStudentNextChapters(studentName),
+          fetchUpcomingClassInfo(studentName),
+        ]);
         setNextChapters(chapters);
+        setUpcomingClassInfo(upcomingInfo);
       } catch (error) {
         console.error('Error fetching classes:', error);
       } finally {
@@ -95,30 +101,64 @@ const StudentClasses: React.FC = () => {
   }, [studentName]);
 
   const confirmReschedule = async (cls: Class) => {
+    if (reschedulingId !== null) return;
+    setReschedulingId(cls.id);
     try {
       if (!user) throw new Error("Not logged in");
-      
-      // 1. Delete associated assignments first
-      try {
-        await supabase.from('class_assignments').delete().eq('class_id', cls.id);
-      } catch (assignErr) {
-        console.warn('Could not delete class_assignments:', assignErr);
+
+      // 1 & 2. Remove class (and its assignments) via RPC (or Edge Function fallback) to bypass student RLS safely
+      let classRemoved = false;
+      const { data: rpcData, error: rpcError } = await supabase.rpc('reschedule_student_class', {
+        p_class_id: cls.id,
+      });
+
+      if (!rpcError && rpcData?.success) {
+        classRemoved = true;
+      } else {
+        console.warn('RPC reschedule_student_class unavailable or failed, trying edge function:', rpcError || rpcData);
+        const { data: fnData, error: fnError } = await supabase.functions.invoke('reschedule-class', {
+          body: { classId: cls.id },
+        });
+
+        if (!fnError && fnData?.success) {
+          classRemoved = true;
+        } else {
+          console.warn('Edge function reschedule-class unavailable or failed, attempting direct removal:', fnError || fnData);
+
+          try {
+            await supabase.from('class_assignments').delete().eq('class_id', cls.id);
+          } catch (assignErr) {
+            console.warn('Could not delete class_assignments:', assignErr);
+          }
+
+          const { data: deletedRows, error: deleteError } = await supabase
+            .from('classes')
+            .delete()
+            .eq('id', cls.id)
+            .select('id');
+
+          if (!deleteError && deletedRows && deletedRows.length > 0) {
+            classRemoved = true;
+          } else {
+            const { data: updatedRows, error: updateError } = await supabase
+              .from('classes')
+              .update({
+                status: 'cancelled',
+                student_name: '',
+                notes: `Rescheduled by student ${studentName || user.email}. [Cancelled]`,
+              })
+              .eq('id', cls.id)
+              .select('id');
+
+            if (!updateError && updatedRows && updatedRows.length > 0) {
+              classRemoved = true;
+            }
+          }
+        }
       }
 
-      // 2. Delete class from classes table
-      const { error: deleteError } = await supabase.from('classes').delete().eq('id', cls.id);
-      
-      // If direct delete is prevented by DB foreign keys or RLS, update status to cancelled and clear student_name
-      if (deleteError) {
-        console.warn('Direct delete failed, marking cancelled instead:', deleteError);
-        await supabase
-          .from('classes')
-          .update({
-            status: 'cancelled',
-            student_name: '',
-            notes: `Rescheduled by student ${studentName || user.email}. [Cancelled]`,
-          })
-          .eq('id', cls.id);
+      if (!classRemoved) {
+        throw new Error('Could not remove the class from the calendar. Please try again or contact an admin.');
       }
 
       // 3. Add recuperation credit
@@ -170,6 +210,8 @@ const StudentClasses: React.FC = () => {
     } catch (err: any) {
       console.error(err);
       toast.error(err.message || 'Failed to reschedule.');
+    } finally {
+      setReschedulingId(null);
     }
   };
 
@@ -205,7 +247,18 @@ const StudentClasses: React.FC = () => {
         </Card>
       ) : (
         <div className="space-y-4">
-          {classes.map((cls) => (
+          {classes.map((cls, idx) => {
+            const isExamClass = cls.class_type === 'Exam' || (idx === 0 && upcomingClassInfo?.type === 'Exam');
+            const examLevel = cls.class_level || upcomingClassInfo?.examInfo?.level;
+            const examChapters =
+              upcomingClassInfo?.examInfo?.chapters ||
+              (cls.class_chapter === '1' || cls.class_chapter === '5'
+                ? '1-5'
+                : cls.class_chapter === '2' || cls.class_chapter === '10'
+                  ? '6-10'
+                  : cls.class_chapter);
+
+            return (
             <Card key={cls.id} className="hover:shadow-md transition-shadow">
               <CardContent className="p-6">
                 <div className="flex items-center justify-between">
@@ -236,17 +289,30 @@ const StudentClasses: React.FC = () => {
                       </p>
                     )}
 
-                    {Object.keys(nextChapters).length > 0 && (
+                    {isExamClass ? (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {Object.entries(nextChapters).map(
-                          ([type, info]) =>
-                            info && (
-                              <Badge key={type} variant="secondary">
-                                {type}: Chapter {info.chapter} ({info.level})
-                              </Badge>
-                            )
+                        <Badge variant="destructive" className="uppercase">
+                          Exam
+                        </Badge>
+                        {examLevel && examChapters && (
+                          <Badge variant="outline" className="border-destructive/40 text-destructive bg-destructive/5 font-semibold">
+                            {examLevel} • Chapters {examChapters}
+                          </Badge>
                         )}
                       </div>
+                    ) : (
+                      Object.keys(nextChapters).length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {Object.entries(nextChapters).map(
+                            ([type, info]) =>
+                              info && (
+                                <Badge key={type} variant="secondary">
+                                  {type}: Chapter {info.chapter} ({info.level})
+                                </Badge>
+                              )
+                          )}
+                        </div>
+                      )
                     )}
                   </div>
 
@@ -310,7 +376,8 @@ const StudentClasses: React.FC = () => {
                 </div>
               </CardContent>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
