@@ -67,3 +67,47 @@ export function getContrastTextColor(color?: string): string {
     return '#ffffff';
 }
 
+export function getCalendarEventAppearance(
+    teacherColor: string | undefined,
+    isAbsent: boolean | null | undefined,
+    classGrade: number | null | undefined
+): {
+    status: 'absent' | 'graded' | 'scheduled';
+    backgroundColor: string;
+    border: string;
+    textColor: string;
+    isDarkText: boolean;
+} {
+    const baseColor = teacherColor || '#3788d8';
+
+    if (isAbsent) {
+        return {
+            status: 'absent',
+            backgroundColor: 'rgba(239, 68, 68, 0.18)',
+            border: '1px solid rgba(239, 68, 68, 0.5)',
+            textColor: '#b91c1c',
+            isDarkText: false,
+        };
+    }
+
+    if (classGrade !== null && classGrade !== undefined) {
+        return {
+            status: 'graded',
+            backgroundColor: `color-mix(in srgb, ${baseColor} 22%, transparent)`,
+            border: `1px solid color-mix(in srgb, ${baseColor} 55%, transparent)`,
+            textColor: 'hsl(var(--foreground))',
+            isDarkText: false,
+        };
+    }
+
+    const textColor = getContrastTextColor(baseColor);
+    return {
+        status: 'scheduled',
+        backgroundColor: baseColor,
+        border: 'none',
+        textColor,
+        isDarkText: textColor === '#0f172a',
+    };
+}
+
+

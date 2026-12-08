@@ -296,13 +296,14 @@ export default function AdminExpenses() {
 
         activeTeachers.forEach((t) => {
           const tClasses = classesData.filter((c) => {
+            if (c.is_absent || c.class_grade === null) return false;
             const parts = (c.title || '').split(' - ');
             const tName = parts.length > 1 ? parts[1].trim().toLowerCase() : (c.title || '').toLowerCase();
             return tName.includes(t.name.toLowerCase());
           });
 
-          // Unique sessions
-          const sessions = new Set(tClasses.map((c) => `${c.date}_${c.time}`));
+          // Unique sessions (1 class per date+time regardless of student count)
+          const sessions = new Set(tClasses.map((c) => `${c.date}_${(c.time || '').trim()}`));
           const count = sessions.size;
           const rate = t.class_rate || 0;
           const pay = count * rate;

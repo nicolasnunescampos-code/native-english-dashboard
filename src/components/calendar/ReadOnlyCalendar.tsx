@@ -6,7 +6,7 @@ import { fromZonedTime } from 'date-fns-tz';
 import { supabase, Class, Teacher } from '@/lib/supabase';
 import { useToast } from '@/hooks/use-toast';
 import { Card } from '@/components/ui/card';
-import { getContrastTextColor } from '@/lib/utils';
+import { getCalendarEventAppearance } from '@/lib/utils';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 
 const locales = {
@@ -27,9 +27,35 @@ interface CalendarClassEvent extends CalendarEvent {
 }
 
 const CustomEvent = ({ event }: EventProps<CalendarClassEvent>) => {
-    const color = event.resource?.color || '#3788d8';
-    const textColor = getContrastTextColor(color);
-    const isDarkText = textColor === '#0f172a';
+    const cls = event.resource;
+    const { status, textColor, isDarkText } = getCalendarEventAppearance(cls?.color, cls?.is_absent, cls?.class_grade);
+
+    const titleClass =
+        status === 'absent'
+            ? 'text-red-700 dark:text-red-300'
+            : status === 'graded'
+            ? 'text-foreground'
+            : isDarkText
+            ? 'text-slate-950 font-black drop-shadow-xs'
+            : 'text-white';
+
+    const subClass =
+        status === 'absent'
+            ? 'text-red-600/90 dark:text-red-300/90'
+            : status === 'graded'
+            ? 'text-muted-foreground'
+            : isDarkText
+            ? 'text-slate-900 font-bold opacity-90'
+            : 'text-white/90';
+
+    const linkClass =
+        status === 'absent'
+            ? 'text-red-700 dark:text-red-300 underline'
+            : status === 'graded'
+            ? 'text-foreground/80 underline'
+            : isDarkText
+            ? 'text-slate-800 font-semibold underline'
+            : 'opacity-75';
 
     return (
         <div 
@@ -37,14 +63,14 @@ const CustomEvent = ({ event }: EventProps<CalendarClassEvent>) => {
             style={{ color: textColor }}
             title={`${event.title}\n${format(event.start!, 'h:mm a')} - ${format(event.end!, 'h:mm a')}\nJoin: ${event.resource?.link_url || 'No link'}`}
         >
-            <div className={`font-bold text-[9px] sm:text-[10px] leading-[1.1] line-clamp-2 break-words ${isDarkText ? 'text-slate-950 font-black drop-shadow-xs' : 'text-white'}`}>
+            <div className={`font-bold text-[9px] sm:text-[10px] leading-[1.1] line-clamp-2 break-words ${titleClass}`}>
                 {event.title}
             </div>
-            <div className={`text-[8px] sm:text-[9px] leading-none mt-0.5 truncate ${isDarkText ? 'text-slate-900 font-bold opacity-90' : 'text-white/90'}`}>
+            <div className={`text-[8px] sm:text-[9px] leading-none mt-0.5 truncate ${subClass}`}>
                 {format(event.start!, 'h:mm a')}
             </div>
             {event.resource?.link_url && (
-                <div className={`text-[8px] mt-0.5 truncate ${isDarkText ? 'text-slate-800 font-semibold underline' : 'opacity-75'}`}>
+                <div className={`text-[8px] mt-0.5 truncate ${linkClass}`}>
                     Join link
                 </div>
             )}
@@ -209,6 +235,14 @@ export const ReadOnlyCalendar: React.FC<ReadOnlyCalendarProps> = ({ role, identi
                         if (!existing.resource.merged_ids) existing.resource.merged_ids = [existing.resource.id];
                         existing.resource.merged_ids.push(evt.resource.id);
                     }
+
+                    // Merge absent & graded status across group students
+                    const existingGraded = !existing.resource.is_absent && existing.resource.class_grade !== null && existing.resource.class_grade !== undefined;
+                    const evtGraded = !evt.resource.is_absent && evt.resource.class_grade !== null && evt.resource.class_grade !== undefined;
+                    existing.resource.is_absent = Boolean(existing.resource.is_absent) && Boolean(evt.resource.is_absent);
+                    if (existingGraded || evtGraded) {
+                        existing.resource.class_grade = existingGraded ? existing.resource.class_grade : evt.resource.class_grade;
+                    }
                 } else {
                     grouped.set(key, { ...evt });
                 }
@@ -290,15 +324,14 @@ export const ReadOnlyCalendar: React.FC<ReadOnlyCalendarProps> = ({ role, identi
 
     const eventStyleGetter = (event: CalendarClassEvent) => {
         const cls = event.resource;
-        const color = cls.color || '#3788d8';
-        const textColor = getContrastTextColor(color);
+        const { backgroundColor, border, textColor } = getCalendarEventAppearance(cls.color, cls.is_absent, cls.class_grade);
 
         return {
             style: {
-                backgroundColor: color,
+                backgroundColor,
                 borderRadius: '4px',
                 opacity: 1,
-                border: 'none',
+                border,
                 color: textColor,
                 display: 'block'
             }

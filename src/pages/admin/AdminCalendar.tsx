@@ -17,7 +17,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { getContrastTextColor } from '@/lib/utils';
+import { getCalendarEventAppearance } from '@/lib/utils';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import 'react-big-calendar/lib/addons/dragAndDrop/styles.css';
 
@@ -43,9 +43,26 @@ interface CalendarClassEvent extends CalendarEvent {
 import { EventProps } from 'react-big-calendar';
 
 const CustomEvent = ({ event }: EventProps<CalendarClassEvent>) => {
-    const color = event.resource?.color || '#3788d8';
-    const textColor = getContrastTextColor(color);
-    const isDarkText = textColor === '#0f172a';
+    const cls = event.resource as any;
+    const { status, textColor, isDarkText } = getCalendarEventAppearance(cls?.color, cls?.is_absent, cls?.class_grade);
+
+    const titleClass =
+        status === 'absent'
+            ? 'text-red-700 dark:text-red-300'
+            : status === 'graded'
+            ? 'text-foreground'
+            : isDarkText
+            ? 'text-slate-950 font-black drop-shadow-xs'
+            : 'text-white';
+
+    const timeClass =
+        status === 'absent'
+            ? 'text-red-600/90 dark:text-red-300/90'
+            : status === 'graded'
+            ? 'text-muted-foreground'
+            : isDarkText
+            ? 'text-slate-900 font-bold opacity-90'
+            : 'text-white/90';
 
     return (
         <div 
@@ -53,10 +70,10 @@ const CustomEvent = ({ event }: EventProps<CalendarClassEvent>) => {
             style={{ color: textColor }}
             title={`${event.title}\n${format(event.start!, 'h:mm a')} - ${format(event.end!, 'h:mm a')}`}
         >
-            <div className={`font-bold text-[9px] sm:text-[10px] leading-[1.1] line-clamp-3 break-words ${isDarkText ? 'text-slate-950 font-black drop-shadow-xs' : 'text-white'}`}>
+            <div className={`font-bold text-[9px] sm:text-[10px] leading-[1.1] line-clamp-3 break-words ${titleClass}`}>
                 {event.title}
             </div>
-            <div className={`text-[8px] sm:text-[9px] leading-none mt-0.5 truncate ${isDarkText ? 'text-slate-900 font-bold opacity-90' : 'text-white/90'}`}>
+            <div className={`text-[8px] sm:text-[9px] leading-none mt-0.5 truncate ${timeClass}`}>
                 {format(event.start!, 'h:mm a')}
             </div>
         </div>
@@ -234,6 +251,15 @@ const AdminCalendar: React.FC = () => {
                     if (evt.resource.id) {
                         if (!existing.resource.merged_ids) existing.resource.merged_ids = [existing.resource.id];
                         existing.resource.merged_ids.push(evt.resource.id);
+                    }
+
+                    // Merge absent & graded status across group students:
+                    // absent only if all students are absent; graded if any non-absent student is graded
+                    const existingGraded = !existing.resource.is_absent && existing.resource.class_grade !== null && existing.resource.class_grade !== undefined;
+                    const evtGraded = !evt.resource.is_absent && evt.resource.class_grade !== null && evt.resource.class_grade !== undefined;
+                    existing.resource.is_absent = Boolean(existing.resource.is_absent) && Boolean(evt.resource.is_absent);
+                    if (existingGraded || evtGraded) {
+                        existing.resource.class_grade = existingGraded ? existing.resource.class_grade : evt.resource.class_grade;
                     }
                     
                     if ((evt.resource as any).class_assignments) {
@@ -1085,8 +1111,7 @@ const AdminCalendar: React.FC = () => {
 
     const eventStyleGetter = (event: CalendarClassEvent) => {
         const cls = event.resource as any;
-        const color = cls.color || '#3788d8';
-        const textColor = getContrastTextColor(color);
+        const { backgroundColor, border, textColor } = getCalendarEventAppearance(cls.color, cls.is_absent, cls.class_grade);
 
         // Check if matches search
         const isMatch = !searchQuery || 
@@ -1095,10 +1120,10 @@ const AdminCalendar: React.FC = () => {
 
         return {
             style: {
-                backgroundColor: color,
+                backgroundColor,
                 borderRadius: '4px',
                 opacity: isMatch ? 1 : 0.3,
-                border: isMatch && searchQuery ? '2px solid black' : 'none',
+                border: isMatch && searchQuery ? '2px solid black' : border,
                 color: textColor,
                 display: 'block',
                 boxShadow: isMatch && searchQuery ? '0 0 5px rgba(0,0,0,0.5)' : 'none'
