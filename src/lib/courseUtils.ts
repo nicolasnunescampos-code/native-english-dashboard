@@ -1,7 +1,7 @@
 import { supabase } from '@/lib/supabase';
 import { startOfWeek, endOfWeek } from 'date-fns';
 
-export type ClassType = "Grammar" | "Reading" | "Listening" | "Club (Reading)" | "Club (Listening)" | "Club" | "Exam";
+export type ClassType = "Grammar" | "Reading" | "Listening" | "Club (Reading)" | "Club (Listening)" | "Club" | "Conversation Only" | "Exam";
 
 export type NextChapterInfo = {
   chapter: number;
@@ -15,6 +15,7 @@ export const MAX_CHAPTERS: Record<ClassType, number> = {
   "Club (Reading)": 20,
   "Club (Listening)": 20,
   Club: 20,
+  "Conversation Only": 99,
   Exam: 99,
 };
 

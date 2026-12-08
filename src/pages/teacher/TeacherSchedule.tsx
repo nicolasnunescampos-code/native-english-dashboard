@@ -43,6 +43,18 @@ type NextChapterInfo = {
   level: string
 }
 
+type LastFeedbackInfo = {
+  notes: string
+  teacherName?: string
+  date?: string
+  classType?: string | null
+  classGrade?: number | null
+  speakingGrade?: number | null
+  listeningGrade?: number | null
+  grammarGrade?: number | null
+  readingGrade?: number | null
+}
+
 type EnrichedClass = ClassRow & {
   studentChapters: Record<string, Partial<Record<ClassType, NextChapterInfo>>>
   upcomingClassTypes: Record<string, ClassType | undefined>
@@ -50,7 +62,7 @@ type EnrichedClass = ClassRow & {
   _localDate: Date
   student_names: string[]
   group_classes: ClassRow[]
-  studentNotes: Record<string, string>
+  studentNotes: Record<string, LastFeedbackInfo>
 }
 
 /* ---------------------------------------------
@@ -62,6 +74,7 @@ const MAX_CHAPTERS: Record<ClassType, number> = {
   "Reading": 20,
   "Listening": 20,
   Club: 20,
+  "Conversation Only": 99,
   Exam: 99,
 }
 
@@ -210,11 +223,21 @@ export default function TeacherSchedule() {
       }
     });
 
-    const { data: history } = await supabase
-      .from("classes")
-      .select("student_name, class_type, class_chapter, class_level, date, time, notes")
-      .in("student_name", Array.from(allQueryNames))
-      .not("class_grade", "is", null)
+    const [{ data: history }, { data: teachersData }] = await Promise.all([
+      supabase
+        .from("classes")
+        .select("student_name, title, teacher_id, class_type, class_chapter, class_level, date, time, notes, class_grade, speaking_grade, listening_grade, grammar_grade, reading_grade")
+        .in("student_name", Array.from(allQueryNames))
+        .not("class_grade", "is", null),
+      supabase
+        .from("teachers")
+        .select("id, name"),
+    ])
+
+    const teacherNameById: Record<string, string> = {}
+    teachersData?.forEach((t: any) => {
+      if (t.id && t.name) teacherNameById[t.id] = t.name
+    })
 
     /* 3️⃣ Enrich classes with next chapters */
     const enriched = combined.map(cls => {
@@ -265,7 +288,7 @@ export default function TeacherSchedule() {
         studentChapters[student] = nextChapters;
       }
 
-      const studentNotes: Record<string, string> = {}
+      const studentNotes: Record<string, LastFeedbackInfo> = {}
       for (const student of actualStudents) {
         const sClean = cleanStudentName(student).toLowerCase();
         const studentHistoryWithNotes = history?.filter(h => {
@@ -279,7 +302,25 @@ export default function TeacherSchedule() {
         )[0]
         if (lastClassWithNotes && lastClassWithNotes.notes) {
             const cleaned = stripWhiteboardTag(lastClassWithNotes.notes)
-            if (cleaned) studentNotes[student] = cleaned
+            if (cleaned) {
+              const titleParts = (lastClassWithNotes.title || '').split(' - ')
+              const titleTeacher = titleParts.length > 1 ? titleParts[titleParts.length - 1].trim() : undefined
+              const resolvedTeacher =
+                (lastClassWithNotes.teacher_id && teacherNameById[lastClassWithNotes.teacher_id]) ||
+                titleTeacher
+
+              studentNotes[student] = {
+                notes: cleaned,
+                teacherName: resolvedTeacher,
+                date: lastClassWithNotes.date,
+                classType: lastClassWithNotes.class_type,
+                classGrade: lastClassWithNotes.class_grade,
+                speakingGrade: lastClassWithNotes.speaking_grade,
+                listeningGrade: lastClassWithNotes.listening_grade,
+                grammarGrade: lastClassWithNotes.grammar_grade,
+                readingGrade: lastClassWithNotes.reading_grade,
+              }
+            }
         }
       }
 
@@ -466,12 +507,56 @@ export default function TeacherSchedule() {
 
                   {Object.keys(cls.studentNotes || {}).length > 0 && (
                     <div className="mt-4 space-y-2 border-t pt-3 border-border/50">
-                      {Object.entries(cls.studentNotes).map(([student, notes]) => (
-                        <div key={student} className="text-sm bg-muted/50 p-3 rounded-md">
-                          <span className="font-semibold text-primary">{cleanStudentName(student).split(' ')[0]}'s last feedback:</span>
-                          <p className="text-muted-foreground mt-1 whitespace-pre-wrap leading-relaxed">{notes}</p>
-                        </div>
-                      ))}
+                      {Object.entries(cls.studentNotes).map(([student, info]) => {
+                        const gradeItems = [
+                          { label: 'Overall', value: info.classGrade },
+                          { label: 'Speaking', value: info.speakingGrade },
+                          { label: 'Listening', value: info.listeningGrade },
+                          { label: 'Grammar', value: info.grammarGrade },
+                          { label: 'Reading', value: info.readingGrade },
+                        ].filter((g) => g.value !== null && g.value !== undefined)
+
+                        return (
+                          <div key={student} className="text-sm bg-muted/50 p-3 rounded-md space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-primary">
+                                {cleanStudentName(student).split(' ')[0]}'s last feedback:
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                                {info.teacherName && (
+                                  <Badge variant="outline" className="text-[11px] font-medium">
+                                    Teacher: {info.teacherName}
+                                  </Badge>
+                                )}
+                                {info.classType && (
+                                  <Badge variant="secondary" className="text-[11px]">
+                                    {info.classType}
+                                  </Badge>
+                                )}
+                                {info.date && (
+                                  <span>{info.date}</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <p className="text-muted-foreground whitespace-pre-wrap leading-relaxed">{info.notes}</p>
+
+                            {gradeItems.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                {gradeItems.map((g) => (
+                                  <Badge
+                                    key={g.label}
+                                    variant="outline"
+                                    className="text-[11px] bg-background/70 font-medium"
+                                  >
+                                    {g.label}: <span className="font-bold ml-1 text-foreground">{g.value}</span>
+                                  </Badge>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
                 </div>

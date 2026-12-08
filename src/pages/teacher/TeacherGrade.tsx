@@ -213,7 +213,7 @@ const TeacherGrade: React.FC = () => {
     setClassChapter(cls.class_chapter || '');
     setClassType(cls.class_type || '');
     setClassLevel(cls.class_level || '');
-    setNoChapter(false);
+    setNoChapter(cls.class_type === 'Conversation Only');
     setIsAbsent(cls.is_absent || false);
     setNotes(stripWhiteboardTag(cls.notes));
     const existingWb = extractWhiteboardUrl(cls);
@@ -250,6 +250,15 @@ const TeacherGrade: React.FC = () => {
     }
   };
 
+  const handleClassTypeChange = (val: string) => {
+    setClassType(val);
+    if (val === 'Conversation Only') {
+      setNoChapter(true);
+      setClassChapter('');
+      setReadingGrade('');
+    }
+  };
+
   const parseGrade = (val: string) => {
     if (!val || val.trim() === '') return null;
     const num = parseFloat(val.replace(',', '.'));
@@ -283,7 +292,7 @@ const TeacherGrade: React.FC = () => {
         speaking_grade: parseGrade(speakingGrade),
         listening_grade: parseGrade(listeningGrade),
         grammar_grade: parseGrade(grammarGrade),
-        reading_grade: parseGrade(readingGrade),
+        reading_grade: classType === 'Conversation Only' ? null : parseGrade(readingGrade),
         class_chapter: noChapter ? null : classChapter || null,
         class_type: isAbsent ? null : classType || null,
         class_level: isAbsent ? null : classLevel || null,
@@ -411,10 +420,30 @@ const TeacherGrade: React.FC = () => {
                 </Label>
               </div>
 
-              {/* Grades Grid - Hide if absent */}
+              {/* Grades & Class Details - Hide if absent */}
               {!isAbsent && (
                 <>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+                  {/* Class Type */}
+                  <div className="space-y-2">
+                    <Label htmlFor="classType">Class Type</Label>
+                    <Select value={classType} onValueChange={handleClassTypeChange}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select type..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Grammar">Grammar</SelectItem>
+                        <SelectItem value="Club">Club</SelectItem>
+                        <SelectItem value="Reading">Reading</SelectItem>
+                        <SelectItem value="Listening">Listening</SelectItem>
+                        <SelectItem value="Club (Reading)">Club (Reading)</SelectItem>
+                        <SelectItem value="Club (Listening)">Club (Listening)</SelectItem>
+                        <SelectItem value="Conversation Only">Conversation Only</SelectItem>
+                        <SelectItem value="Exam">Exam</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className={`grid grid-cols-2 sm:grid-cols-3 ${classType === 'Conversation Only' ? 'md:grid-cols-4' : 'md:grid-cols-5'} gap-3`}>
                     <div className="space-y-1.5">
                       <Label htmlFor="classGrade" className="text-xs font-semibold">Class Grade (0-10)</Label>
                        <Input
@@ -467,39 +496,22 @@ const TeacherGrade: React.FC = () => {
                          onWheel={(e) => e.currentTarget.blur()}
                        />
                      </div>
-                     <div className="space-y-1.5">
-                       <Label htmlFor="readingGrade" className="text-xs font-semibold">Reading (0-10)</Label>
-                       <Input
-                         id="readingGrade"
-                         type="number"
-                         min="0"
-                         max="10"
-                         step="0.5"
-                         value={readingGrade}
-                         onChange={(e) => setReadingGrade(e.target.value)}
-                         onWheel={(e) => e.currentTarget.blur()}
-                       />
-                     </div>
+                     {classType !== 'Conversation Only' && (
+                       <div className="space-y-1.5">
+                         <Label htmlFor="readingGrade" className="text-xs font-semibold">Reading (0-10)</Label>
+                         <Input
+                           id="readingGrade"
+                           type="number"
+                           min="0"
+                           max="10"
+                           step="0.5"
+                           value={readingGrade}
+                           onChange={(e) => setReadingGrade(e.target.value)}
+                           onWheel={(e) => e.currentTarget.blur()}
+                         />
+                       </div>
+                     )}
                    </div>
-
-              {/* Class Type */}
-              <div className="space-y-2">
-                <Label htmlFor="classType">Class Type</Label>
-                <Select value={classType} onValueChange={setClassType}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select type..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Grammar">Grammar</SelectItem>
-                    <SelectItem value="Club">Club</SelectItem>
-                    <SelectItem value="Reading">Reading</SelectItem>
-                    <SelectItem value="Listening">Listening</SelectItem>
-                    <SelectItem value="Club (Reading)">Club (Reading)</SelectItem>
-                    <SelectItem value="Club (Listening)">Club (Listening)</SelectItem>
-                    <SelectItem value="Exam">Exam</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
 
 
               <div className="space-y-2">

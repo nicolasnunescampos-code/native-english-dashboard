@@ -83,8 +83,8 @@ export function getCalendarEventAppearance(
     if (isAbsent) {
         return {
             status: 'absent',
-            backgroundColor: 'rgba(239, 68, 68, 0.18)',
-            border: '1px solid rgba(239, 68, 68, 0.5)',
+            backgroundColor: 'rgba(239, 68, 68, 0.32)',
+            border: '1.5px solid rgba(239, 68, 68, 0.75)',
             textColor: '#b91c1c',
             isDarkText: false,
         };
@@ -93,8 +93,8 @@ export function getCalendarEventAppearance(
     if (classGrade !== null && classGrade !== undefined) {
         return {
             status: 'graded',
-            backgroundColor: `color-mix(in srgb, ${baseColor} 22%, transparent)`,
-            border: `1px solid color-mix(in srgb, ${baseColor} 55%, transparent)`,
+            backgroundColor: `color-mix(in srgb, ${baseColor} 45%, transparent)`,
+            border: `1.5px solid color-mix(in srgb, ${baseColor} 80%, transparent)`,
             textColor: 'hsl(var(--foreground))',
             isDarkText: false,
         };
