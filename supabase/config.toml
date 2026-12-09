@@ -37,3 +37,15 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/generate-quiz/deno.json"
 entrypoint = "./functions/generate-quiz/index.ts"
+
+[functions.send-contract-email]
+enabled = true
+verify_jwt = false
+import_map = "./functions/send-contract-email/deno.json"
+entrypoint = "./functions/send-contract-email/index.ts"
+
+[functions.reschedule-class]
+enabled = true
+verify_jwt = true
+import_map = "./functions/reschedule-class/deno.json"
+entrypoint = "./functions/reschedule-class/index.ts"

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Open+Sans:wght@300;400;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -601,4 +601,35 @@
 }
 .dark .rbc-month-row + .rbc-month-row {
   border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Interactive Grammar Books Typography & Lined Paper */
+.book-reader-body {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+}
+
+.book-reader-heading {
+  font-family: 'Open Sans', 'Plus Jakarta Sans', sans-serif;
+}
+
+.book-lined-textarea {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 31px,
+    rgba(79, 127, 223, 0.16) 31px,
+    rgba(79, 127, 223, 0.16) 32px
+  );
+  line-height: 32px;
+  padding-top: 4px;
+}
+
+.dark .book-lined-textarea {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 31px,
+    rgba(147, 197, 253, 0.14) 31px,
+    rgba(147, 197, 253, 0.14) 32px
+  );
 }

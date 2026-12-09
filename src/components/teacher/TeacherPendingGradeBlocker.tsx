@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { format } from 'date-fns';
+import { format, subDays } from 'date-fns';
 import { toLocalDate } from '@/lib/dateUtils';
 import { cleanStudentName } from '@/lib/courseUtils';
 import { Button } from '@/components/ui/button';
@@ -39,8 +39,8 @@ export interface PendingClass {
 }
 
 /**
- * Determines whether today's class scheduled session has ended ("past the time of class").
- * Strictly checks classes for today; ignores past and future days.
+ * Determines whether a class scheduled session has ended ("past the time of class").
+ * Checks both past days and today's elapsed classes; ignores future days.
  */
 export const isClassPast = (cls: {
   date: string;
@@ -62,9 +62,14 @@ export const isClassPast = (cls: {
     // fallback to local date
   }
 
-  // Only check classes for today (not past or future days)
-  if (cls.date !== todayInSchoolTz) {
+  // Future day -> not past yet
+  if (cls.date > todayInSchoolTz) {
     return false;
+  }
+
+  // Past day -> already ended
+  if (cls.date < todayInSchoolTz) {
+    return true;
   }
 
   // Class is TODAY. Compare class end time to current time
@@ -151,17 +156,19 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
 
     try {
       const now = new Date();
-      let todayStr = format(now, 'yyyy-MM-dd');
+      let schoolNow = now;
       try {
-        const schoolNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
-        todayStr = format(schoolNow, 'yyyy-MM-dd');
+        schoolNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
       } catch {}
+      const todayStr = format(schoolNow, 'yyyy-MM-dd');
+      const lookbackStr = format(subDays(schoolNow, 30), 'yyyy-MM-dd');
 
-      // Only check classes scheduled for TODAY (not past days)
+      // Check classes from the last 30 days up through today (so ungraded classes from previous days still block)
       let query = supabase
         .from('classes')
-        .select('id, date, time, start_time, end_time, timezone, title, student_name, class_grade, is_absent, class_type, class_chapter, class_level, notes, teacher_id')
-        .eq('date', todayStr)
+        .select('id, date, time, start_time, end_time, timezone, title, student_name, class_grade, is_absent, class_type, class_chapter, class_level, notes, teacher_id, status')
+        .gte('date', lookbackStr)
+        .lte('date', todayStr)
         .is('class_grade', null)
         .or('is_absent.is.null,is_absent.eq.false')
         .order('date', { ascending: false });
@@ -187,8 +194,10 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
       const overdue: PendingClass[] = [];
 
       for (const cls of data) {
-        // Skip drafts if draft status exists
-        if ((cls as any).status === 'draft') continue;
+        // Skip draft, cancelled, or rescheduled classes
+        const status = (cls as any).status;
+        if (status === 'draft' || status === 'cancelled' || status === 'rescheduled') continue;
+        if (cls.notes && (cls.notes.includes('[Cancelled]') || cls.notes.includes('[Rescheduled]'))) continue;
 
         // Skip if already graded or marked absent
         if (cls.class_grade !== null && cls.class_grade !== undefined) continue;
@@ -307,6 +316,15 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
   // RENDER: Overdue Classes List with Inline Actions
   // ─────────────────────────────────────────────────────────────
 
+  const todayStr = (() => {
+    const now = new Date();
+    try {
+      return format(new Date(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' })), 'yyyy-MM-dd');
+    } catch {
+      return format(now, 'yyyy-MM-dd');
+    }
+  })();
+
   const renderOverdueClassesList = () => (
     <div className="space-y-3.5 max-h-[420px] overflow-y-auto pr-1">
       {pendingClasses.map((cls) => {
@@ -340,7 +358,7 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
                 <div className="flex items-center gap-3 text-xs text-muted-foreground">
                   <span className="flex items-center gap-1 font-medium">
                     <Calendar className="w-3.5 h-3.5 text-primary" />
-                    Today
+                    {cls.date === todayStr ? 'Today' : cls.date}
                   </span>
                   <span className="flex items-center gap-1 font-medium">
                     <Clock className="w-3.5 h-3.5 text-primary" />
@@ -428,7 +446,7 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <p className="font-bold text-xs text-foreground truncate">
-                  {pendingClasses.length} class{pendingClasses.length > 1 ? 'es' : ''} awaiting grades today
+                  {pendingClasses.length} class{pendingClasses.length > 1 ? 'es' : ''} awaiting grades
                 </p>
                 <p className="text-[11px] text-muted-foreground truncate">
                   Finish grading to unlock other pages.
@@ -466,15 +484,15 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
                 </div>
 
                 <Badge variant="secondary" className="bg-white/20 hover:bg-white/30 text-white border-0 text-xs">
-                  {pendingClasses.length} Today's Overdue Class{pendingClasses.length > 1 ? 'es' : ''}
+                  {pendingClasses.length} Overdue Class{pendingClasses.length > 1 ? 'es' : ''}
                 </Badge>
               </div>
 
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight mt-4">
-                Today's Class Resolution Required
+                Pending Class Resolution Required
               </h2>
               <p className="text-red-50 text-sm sm:text-base mt-1.5 leading-relaxed max-w-xl">
-                Classes scheduled for today must be graded or marked as absent once the class time has ended.
+                Past classes must be graded or marked as absent once the class time has ended.
                 Please resolve each class below to continue using the platform.
               </p>
             </div>
@@ -487,7 +505,7 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
                     Awaiting Your Feedback
                   </span>
                   <p className="text-sm font-semibold text-foreground mt-0.5">
-                    {pendingClasses.length} class{pendingClasses.length > 1 ? 'es' : ''} past scheduled time today
+                    {pendingClasses.length} class{pendingClasses.length > 1 ? 'es' : ''} past scheduled time
                   </p>
                 </div>
 

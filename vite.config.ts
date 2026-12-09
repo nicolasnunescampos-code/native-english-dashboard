@@ -43,6 +43,9 @@ export default defineConfig({
     })
   ],
   base: "/login/",
+  optimizeDeps: {
+    include: ['jspdf', 'date-fns', 'date-fns/locale'],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

@@ -1,6 +1,15 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
 import { supabase } from "@/lib/supabase"
+import { useAuth } from "@/contexts/AuthContext"
+import { fetchStudentNextChapters, NextChapterInfo } from "@/lib/courseUtils"
+import {
+  InteractiveBook,
+  InteractiveChapter,
+  StudentBookProgress,
+} from "@/lib/interactiveBooks"
+import { InteractiveBooksLibrary } from "@/components/books/InteractiveBooksLibrary"
+import { ChapterReader } from "@/components/books/ChapterReader"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import {
@@ -220,6 +229,7 @@ const WorkBookCover = ({
 }
 
 const StudentMaterials = () => {
+  const { studentName } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const initialCategory = searchParams.get("category") || "Grammar"
 
@@ -228,6 +238,17 @@ const StudentMaterials = () => {
   const [activeSubCategory, setActiveSubCategory] = useState<"Reading" | "Listening">("Reading")
   const [activeClubSubCategory, setActiveClubSubCategory] = useState<"Reading" | "Listening">("Reading")
   const [loading, setLoading] = useState(true)
+
+  // Interactive Books state (Grammar tab)
+  const [books, setBooks] = useState<InteractiveBook[]>([])
+  const [bookChapters, setBookChapters] = useState<InteractiveChapter[]>([])
+  const [bookProgress, setBookProgress] = useState<StudentBookProgress[]>([])
+  const [grammarInfo, setGrammarInfo] = useState<NextChapterInfo | null>(null)
+  const [booksLoading, setBooksLoading] = useState(true)
+  const [openReader, setOpenReader] = useState<{
+    book: InteractiveBook
+    chapter: InteractiveChapter
+  } | null>(null)
 
   // Sync state if URL query param changes
   useEffect(() => {
@@ -264,6 +285,102 @@ const StudentMaterials = () => {
 
     loadMaterials()
   }, [])
+
+  // Load Interactive Books + student progress + Grammar level/chapter
+  useEffect(() => {
+    let mounted = true
+    const loadBooks = async () => {
+      setBooksLoading(true)
+      try {
+        const [{ data: bData, error: bError }, { data: cData, error: cError }] = await Promise.all([
+          supabase
+            .from("interactive_books")
+            .select("*")
+            .order("sort_order", { ascending: true }),
+          supabase
+            .from("interactive_book_chapters")
+            .select("*")
+            .eq("is_published", true)
+            .order("chapter_number", { ascending: true }),
+        ])
+
+        if (bError) console.error("Error loading interactive_books:", bError)
+        if (cError) console.error("Error loading interactive_book_chapters:", cError)
+
+        if (mounted) {
+          if (bData) setBooks(bData as InteractiveBook[])
+          if (cData) setBookChapters(cData as InteractiveChapter[])
+        }
+
+        if (studentName) {
+          const [{ data: pData }, nextChaps] = await Promise.all([
+            supabase
+              .from("student_book_progress")
+              .select("*")
+              .eq("student_name", studentName),
+            fetchStudentNextChapters(studentName),
+          ])
+          if (mounted) {
+            if (pData) setBookProgress(pData as StudentBookProgress[])
+            setGrammarInfo(nextChaps?.Grammar || null)
+          }
+        }
+      } catch (err) {
+        console.error("Error loading interactive books:", err)
+      } finally {
+        if (mounted) setBooksLoading(false)
+      }
+    }
+
+    loadBooks()
+    return () => {
+      mounted = false
+    }
+  }, [studentName])
+
+  const fallbackMaterialByLevel = useMemo(() => {
+    const map: Record<string, { title: string; url: string; thumbnailUrl: string }> = {}
+    materials
+      .filter(
+        (m) =>
+          m.category?.toLowerCase() === "grammar" &&
+          m.target_audience?.toLowerCase() !== "teacher" &&
+          m.url
+      )
+      .forEach((m) => {
+        const lvl = (m.level || "").toLowerCase()
+        const title = (m.title || "").toLowerCase()
+        const entry = {
+          title: m.title,
+          url: m.url,
+          thumbnailUrl: getThumbnailSrc(m.thumbnail_url || "", m.url),
+        }
+        if (lvl.includes("beginner") || title.includes("beginner")) {
+          if (!map.beginner) map.beginner = entry
+        } else if (lvl.includes("intermediate") || title.includes("intermediate")) {
+          if (!map.intermediate) map.intermediate = entry
+        } else if (
+          title.includes("alumni") ||
+          title.includes("proficiency") ||
+          title.includes("c2") ||
+          title.includes("advanced (2)") ||
+          title.includes("advanced 2")
+        ) {
+          if (!map.advanced_alumni_vol_2) map.advanced_alumni_vol_2 = entry
+        } else if (lvl.includes("advanced") || title.includes("advanced")) {
+          if (!map.advanced_vol_3) map.advanced_vol_3 = entry
+        }
+      })
+    return map
+  }, [materials])
+
+  const fallbackPdfByLevel = useMemo(() => {
+    const map: Record<string, string> = {}
+    Object.entries(fallbackMaterialByLevel).forEach(([k, v]) => {
+      map[k] = v.url
+    })
+    return map
+  }, [fallbackMaterialByLevel])
 
   // Filter materials based on category
   const filtered = materials
@@ -306,6 +423,37 @@ const StudentMaterials = () => {
 
   if (loading) {
     return <p className="text-muted-foreground">Loading materials...</p>
+  }
+
+  if (activeCategory === "Grammar" && openReader && studentName) {
+    const readerPdf =
+      openReader.chapter.pdf_url ||
+      openReader.book.pdf_url ||
+      fallbackPdfByLevel[openReader.book.level_key]
+    const initialProg = bookProgress.find(
+      (p) => p.chapter_id === openReader.chapter.id
+    )
+    return (
+      <ChapterReader
+        studentName={studentName}
+        book={openReader.book}
+        chapter={openReader.chapter}
+        pdfUrl={readerPdf}
+        initialProgress={initialProg}
+        onBack={() => setOpenReader(null)}
+        onProgressUpdated={(updated) => {
+          setBookProgress((prev) => {
+            const exists = prev.some((p) => p.chapter_id === updated.chapter_id)
+            if (exists) {
+              return prev.map((p) =>
+                p.chapter_id === updated.chapter_id ? updated : p
+              )
+            }
+            return [...prev, updated]
+          })
+        }}
+      />
+    )
   }
 
   return (
@@ -390,8 +538,19 @@ const StudentMaterials = () => {
         </div>
       )}
 
-      {/* Materials Grid */}
-      {displayMaterials.length === 0 ? (
+      {/* Interactive Books Library for Grammar tab */}
+      {activeCategory === "Grammar" ? (
+        <InteractiveBooksLibrary
+          books={books}
+          chapters={bookChapters}
+          progressList={bookProgress}
+          grammarInfo={grammarInfo}
+          fallbackPdfByLevel={fallbackPdfByLevel}
+          fallbackMaterialByLevel={fallbackMaterialByLevel}
+          loading={booksLoading}
+          onOpenChapter={(book, chapter) => setOpenReader({ book, chapter })}
+        />
+      ) : displayMaterials.length === 0 ? (
         <Card>
           <CardContent className="p-6 text-center text-muted-foreground">
             No materials available in this category

@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
-import { Pencil, Trash2, History, Trophy, Medal, Zap, GraduationCap, Clock, LogIn } from "lucide-react"
+import { Pencil, Trash2, History, Trophy, Medal, Zap, GraduationCap, Clock, LogIn, Download } from "lucide-react"
 import { format, parseISO } from "date-fns"
 import { formatLastLogin } from "@/lib/dateUtils"
 
@@ -45,6 +45,8 @@ interface Student {
   payment_amount?: string | null
   currency?: string | null
   rules_agreed?: boolean
+  rules_signed_name?: string | null
+  rules_agreed_at?: string | null
   preferred_schedule?: string | null
   status?: 'active' | 'stopped'
   payment_due_day?: number
@@ -365,6 +367,34 @@ const AdminStudents: React.FC = () => {
   }
 
   // =========================
+  // DOWNLOAD SIGNED CONTRACT (PDF)
+  // =========================
+  const handleDownloadStudentContract = async (s: Student) => {
+    try {
+      const { downloadContractPdf } = await import("@/utils/contractPdfGenerator");
+      await downloadContractPdf({
+        fullName: s.rules_signed_name || s.student_name,
+        email: s.email,
+        cpf: s.cpf || null,
+        courseType: s.course_type || null,
+        classesPerWeek: s.classes_per_week || null,
+        agreedAt: s.rules_agreed_at || new Date().toISOString(),
+      });
+      toast({
+        title: "Download do Contrato",
+        description: `Contrato oficial em português de ${s.student_name} baixado com sucesso.`,
+      });
+    } catch (err: any) {
+      console.error("Error downloading student contract:", err);
+      toast({
+        title: "Erro ao baixar contrato",
+        description: "Falha ao gerar o arquivo PDF do contrato.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  // =========================
   // EDIT STUDENT
   // =========================
   const handleEditClick = (student: Student) => {
@@ -629,8 +659,26 @@ const AdminStudents: React.FC = () => {
                       </Badge>
                     </div>
                     <div className="mt-2 flex flex-wrap gap-2">
-                      <span className={`text-xs font-semibold px-2 py-1 rounded-full ${student.rules_agreed ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300'}`}>
-                        {student.rules_agreed ? 'Rules: Agreed ✅' : 'Rules: Pending ⏳'}
+                      <span className={`text-xs font-semibold px-2 py-1 rounded-full inline-flex items-center gap-1.5 ${student.rules_agreed ? 'bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-300' : 'bg-yellow-100 text-yellow-700 dark:bg-yellow-950/40 dark:text-yellow-300'}`}>
+                        {student.rules_agreed ? (
+                          <>
+                            <span>Rules: Agreed ✅</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDownloadStudentContract(student);
+                              }}
+                              className="p-0.5 hover:bg-green-200 dark:hover:bg-green-800/60 rounded text-green-800 dark:text-green-100 inline-flex items-center gap-0.5 transition-colors"
+                              title="Baixar Contrato (PDF em português)"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span className="text-[10px] underline font-bold">PDF</span>
+                            </button>
+                          </>
+                        ) : (
+                          'Rules: Pending ⏳'
+                        )}
                       </span>
                       {student.status === 'stopped' && (
                         <span className="text-xs font-semibold px-2 py-1 rounded-full bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-300">
