@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { format, subDays } from 'date-fns';
+import { format, startOfWeek } from 'date-fns';
 import { toLocalDate } from '@/lib/dateUtils';
 import { cleanStudentName } from '@/lib/courseUtils';
 import { Button } from '@/components/ui/button';
@@ -161,13 +161,13 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
         schoolNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
       } catch {}
       const todayStr = format(schoolNow, 'yyyy-MM-dd');
-      const lookbackStr = format(subDays(schoolNow, 30), 'yyyy-MM-dd');
+      const weekStartStr = format(startOfWeek(schoolNow, { weekStartsOn: 0 }), 'yyyy-MM-dd');
 
-      // Check classes from the last 30 days up through today (so ungraded classes from previous days still block)
+      // Check classes from the current week (Sunday through today)
       let query = supabase
         .from('classes')
         .select('id, date, time, start_time, end_time, timezone, title, student_name, class_grade, is_absent, class_type, class_chapter, class_level, notes, teacher_id, status')
-        .gte('date', lookbackStr)
+        .gte('date', weekStartStr)
         .lte('date', todayStr)
         .is('class_grade', null)
         .or('is_absent.is.null,is_absent.eq.false')
@@ -194,9 +194,9 @@ export const TeacherPendingGradeBlocker: React.FC = () => {
       const overdue: PendingClass[] = [];
 
       for (const cls of data) {
-        // Skip draft, cancelled, or rescheduled classes
+        // Skip cancelled or rescheduled classes (note: scheduled/ungraded classes use status 'draft')
         const status = (cls as any).status;
-        if (status === 'draft' || status === 'cancelled' || status === 'rescheduled') continue;
+        if (status === 'cancelled' || status === 'rescheduled') continue;
         if (cls.notes && (cls.notes.includes('[Cancelled]') || cls.notes.includes('[Rescheduled]'))) continue;
 
         // Skip if already graded or marked absent
