@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase, Material } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ExternalLink, FileText, Sparkles } from 'lucide-react';
 import { getThumbnailSrc } from '@/lib/utils';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InteractiveBook, InteractiveChapter } from '@/lib/interactiveBooks';
+import { InteractiveBooksLibrary } from '@/components/books/InteractiveBooksLibrary';
+import { ChapterReader } from '@/components/books/ChapterReader';
 
 const WorkBookCover = ({ title, level }: { title: string; level?: string }) => {
   const numberStr = title.includes('Beginner')
@@ -85,29 +89,95 @@ const DEFAULT_WORKBOOKS: Material[] = [
 ];
 
 const TeacherMaterials: React.FC = () => {
+  const { teacherName } = useAuth();
   const [materials, setMaterials] = useState<Material[]>([]);
   const [loading, setLoading] = useState(true);
+  const [books, setBooks] = useState<InteractiveBook[]>([]);
+  const [bookChapters, setBookChapters] = useState<InteractiveChapter[]>([]);
+  const [booksLoading, setBooksLoading] = useState(true);
+  const [openReader, setOpenReader] = useState<{
+    book: InteractiveBook;
+    chapter: InteractiveChapter;
+  } | null>(null);
 
   useEffect(() => {
     const fetchMaterials = async () => {
       try {
-        const { data, error } = await supabase
-          .from('materials')
-          .select('*')
-          .order('category', { ascending: true })
-          .order('level', { ascending: true });
+        const [{ data, error }, { data: bData }, { data: cData }] = await Promise.all([
+          supabase
+            .from('materials')
+            .select('*')
+            .order('category', { ascending: true })
+            .order('level', { ascending: true }),
+          supabase
+            .from('interactive_books')
+            .select('*')
+            .order('sort_order', { ascending: true }),
+          supabase
+            .from('interactive_book_chapters')
+            .select('*')
+            .eq('is_published', true)
+            .order('chapter_number', { ascending: true }),
+        ]);
 
         if (error) throw error;
         setMaterials(data || []);
+        if (bData) setBooks(bData as InteractiveBook[]);
+        if (cData) setBookChapters(cData as InteractiveChapter[]);
       } catch (error) {
         console.error('Error fetching materials:', error);
       } finally {
         setLoading(false);
+        setBooksLoading(false);
       }
     };
 
     fetchMaterials();
   }, []);
+
+  const fallbackMaterialByLevel = useMemo(() => {
+    const map: Record<string, { title: string; url: string; thumbnailUrl: string }> = {};
+    materials
+      .filter(
+        (m) =>
+          m.category?.toLowerCase() === 'grammar' &&
+          m.target_audience?.toLowerCase() !== 'student' &&
+          m.url
+      )
+      .forEach((m) => {
+        const lvl = (m.level || '').toLowerCase();
+        const title = (m.title || '').toLowerCase();
+        const entry = {
+          title: m.title,
+          url: m.url,
+          thumbnailUrl: getThumbnailSrc(m.thumbnail_url || '', m.url),
+        };
+        if (lvl.includes('beginner') || title.includes('beginner')) {
+          if (!map.beginner) map.beginner = entry;
+        } else if (lvl.includes('intermediate') || title.includes('intermediate')) {
+          if (!map.intermediate) map.intermediate = entry;
+        } else if (
+          title.includes('alumni') ||
+          title.includes('proficiency') ||
+          title.includes('c2') ||
+          title.includes('advanced (2)') ||
+          title.includes('advanced 2')
+        ) {
+          if (!map.advanced_alumni_vol_2) map.advanced_alumni_vol_2 = entry;
+        } else if (lvl.includes('advanced') || title.includes('advanced')) {
+          if (!map.advanced_vol_3) map.advanced_vol_3 = entry;
+        }
+      });
+    return map;
+  }, [materials]);
+
+  const fallbackPdfByLevel = useMemo(() => {
+    const map: Record<string, string> = {};
+    Object.entries(fallbackMaterialByLevel).forEach(([k, v]) => {
+      map[k] = v.url;
+    });
+    return map;
+  }, [fallbackMaterialByLevel]);
 
   const categories = [
     { key: 'Grammar', label: 'Grammar' },
@@ -179,6 +249,22 @@ const TeacherMaterials: React.FC = () => {
     );
   }
 
+  if (openReader) {
+    const readerPdf =
+      openReader.chapter.pdf_url ||
+      openReader.book.pdf_url ||
+      fallbackPdfByLevel[openReader.book.level_key];
+    return (
+      <ChapterReader
+        studentName={teacherName || 'Teacher'}
+        book={openReader.book}
+        chapter={openReader.chapter}
+        pdfUrl={readerPdf}
+        onBack={() => setOpenReader(null)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6 animate-fade-in">
       <h2 className="text-xl font-semibold flex items-center gap-2">
@@ -196,6 +282,20 @@ const TeacherMaterials: React.FC = () => {
 
         {categories.map((category) => (
           <TabsContent key={category.key} value={category.key} className="space-y-4">
+            {category.key === 'Grammar' ? (
+              <InteractiveBooksLibrary
+                books={books}
+                chapters={bookChapters}
+                progressList={[]}
+                grammarInfo={null}
+                fallbackPdfByLevel={fallbackPdfByLevel}
+                fallbackMaterialByLevel={fallbackMaterialByLevel}
+                loading={booksLoading}
+                unlockAll={true}
+                onOpenChapter={(book, chapter) => setOpenReader({ book, chapter })}
+              />
+            ) : (
+              <>
             
             {category.key === 'Workbook' && (
               <div className="p-4 rounded-xl bg-gradient-to-r from-zinc-900 via-zinc-900 to-zinc-950 border border-zinc-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md mt-4 mb-6">
@@ -365,6 +465,8 @@ const TeacherMaterials: React.FC = () => {
                   No materials available in this category
                 </CardContent>
               </Card>
+            )}
+              </>
             )}
           </TabsContent>
         ))}

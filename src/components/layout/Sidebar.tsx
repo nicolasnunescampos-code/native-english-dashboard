@@ -60,7 +60,6 @@ const studentNavItems: NavItem[] = [
     subItems: [
       { label: 'Books', path: '/student/materials', icon: <BookOpen className="h-4 w-4" /> },
       { label: 'Work Book', path: '/student/materials?category=Workbook', icon: <FileText className="h-4 w-4" /> },
-      { label: 'Audios', path: '/student/audios', icon: <Megaphone className="h-4 w-4" /> },
     ]
   },
   { label: 'Exams', path: '/student/exams', icon: <GraduationCap className="h-4 w-4" /> },
@@ -84,7 +83,6 @@ const teacherNavItems: NavItem[] = [
     subItems: [
       { label: 'Books', path: '/teacher/materials', icon: <BookOpen className="h-4 w-4" /> },
       { label: 'Work Book', path: '/teacher/materials?category=Workbook', icon: <FileText className="h-4 w-4" /> },
-      { label: 'Audios', path: '/teacher/audios', icon: <Megaphone className="h-4 w-4" /> },
     ]
   },
   { label: 'Video Course', path: '/teacher/video-course', icon: <Film className="h-4 w-4" /> },

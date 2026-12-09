@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { fetchAllAudios } from '@/lib/audioCatalog';
 import {
   BookBlock,
   ExerciseAnswerData,
@@ -71,9 +72,49 @@ export const ChapterReader: React.FC<ChapterReaderProps> = ({
     chapter.sections?.[0]?.id || ''
   );
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+  const [chapterAudioUrl, setChapterAudioUrl] = useState<string | null>(null);
   const stopAudioRef = useRef<(() => void) | null>(null);
   const saveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  // Load matching recorded reading audio from Audio Materials catalog
+  useEffect(() => {
+    let mounted = true;
+    const categoryMap: Record<string, string> = {
+      beginner: 'Beginner',
+      intermediate: 'Intermediate',
+      advanced_vol_3: 'Advanced 1',
+      advanced_alumni_vol_2: 'Advanced 2',
+    };
+    const targetCategory = categoryMap[book.level_key] || '';
+
+    fetchAllAudios()
+      .then((audios) => {
+        if (!mounted) return;
+        const chNum = chapter.chapter_number;
+        const chRegex = new RegExp(`\\b(?:chapter|ch\\.?)\\s*0*${chNum}\\b`, 'i');
+        const categoryAudios = targetCategory
+          ? audios.filter(
+              (a) => (a.category || '').toLowerCase() === targetCategory.toLowerCase()
+            )
+          : audios;
+
+        const match =
+          categoryAudios.find((a) => chRegex.test(a.title || '')) ||
+          categoryAudios.find((a) =>
+            (a.title || '').toLowerCase().includes((chapter.title || '').toLowerCase())
+          );
+
+        setChapterAudioUrl(match?.url || null);
+      })
+      .catch((err) => {
+        console.error('Error loading chapter audio:', err);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [book.level_key, chapter.chapter_number, chapter.title]);
 
   const totalExercises = useMemo(
     () => countChapterExercises(chapter.sections || []),
@@ -289,7 +330,7 @@ export const ChapterReader: React.FC<ChapterReaderProps> = ({
     }
   };
 
-  const handleToggleSpeech = (audioId: string, text: string) => {
+  const handleToggleSpeech = (audioId: string, text: string, recordedUrl?: string | null) => {
     if (playingAudioId === audioId) {
       stopAudioRef.current?.();
       stopAudioRef.current = null;
@@ -297,7 +338,48 @@ export const ChapterReader: React.FC<ChapterReaderProps> = ({
       return;
     }
 
+    stopAudioRef.current?.();
+    stopAudioRef.current = null;
     setPlayingAudioId(audioId);
+
+    if (recordedUrl) {
+      const audio = new Audio(recordedUrl);
+      let cancelled = false;
+      const stop = () => {
+        cancelled = true;
+        audio.pause();
+        audio.currentTime = 0;
+      };
+      audio.onended = () => {
+        if (!cancelled) {
+          setPlayingAudioId((curr) => (curr === audioId ? null : curr));
+        }
+      };
+      audio.onerror = () => {
+        if (!cancelled) {
+          // Fallback to TTS if recorded file fails
+          stopAudioRef.current = speakBookText(text, {
+            onStart: () => setPlayingAudioId(audioId),
+            onEnd: () => {
+              setPlayingAudioId((curr) => (curr === audioId ? null : curr));
+            },
+          });
+        }
+      };
+      audio.play().catch(() => {
+        if (!cancelled) {
+          stopAudioRef.current = speakBookText(text, {
+            onStart: () => setPlayingAudioId(audioId),
+            onEnd: () => {
+              setPlayingAudioId((curr) => (curr === audioId ? null : curr));
+            },
+          });
+        }
+      });
+      stopAudioRef.current = stop;
+      return;
+    }
+
     stopAudioRef.current = speakBookText(text, {
       onStart: () => setPlayingAudioId(audioId),
       onEnd: () => {
@@ -375,7 +457,7 @@ export const ChapterReader: React.FC<ChapterReaderProps> = ({
               type="button"
               variant={isPlaying ? 'destructive' : 'ghost'}
               size="sm"
-              onClick={() => handleToggleSpeech(audioId, fullText)}
+              onClick={() => handleToggleSpeech(audioId, fullText, chapterAudioUrl)}
               className="min-h-[36px] h-9 px-3 rounded-lg gap-1.5 text-xs text-[#4F7FDF] hover:bg-[#4F7FDF]/10"
             >
               {isPlaying ? (
@@ -439,7 +521,7 @@ export const ChapterReader: React.FC<ChapterReaderProps> = ({
               type="button"
               variant={isPlaying ? 'destructive' : 'ghost'}
               size="sm"
-              onClick={() => handleToggleSpeech(audioId, fullText)}
+              onClick={() => handleToggleSpeech(audioId, fullText, chapterAudioUrl)}
               className="min-h-[36px] h-9 px-3 rounded-lg gap-1.5 text-xs text-[#4F7FDF] hover:bg-[#4F7FDF]/10 shrink-0"
             >
               {isPlaying ? (

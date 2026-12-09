@@ -38,6 +38,7 @@ interface InteractiveBooksLibraryProps {
   fallbackMaterialByLevel?: Record<string, FallbackMaterialInfo>;
   onOpenChapter: (book: InteractiveBook, chapter: InteractiveChapter) => void;
   loading?: boolean;
+  unlockAll?: boolean;
 }
 
 const MapleLeafIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -60,6 +61,7 @@ export const InteractiveBooksLibrary: React.FC<InteractiveBooksLibraryProps> = (
   fallbackMaterialByLevel = {},
   onOpenChapter,
   loading = false,
+  unlockAll = false,
 }) => {
   const progressByChapterId = useMemo(() => {
     const map: Record<string, StudentBookProgress> = {};
@@ -332,12 +334,14 @@ export const InteractiveBooksLibrary: React.FC<InteractiveBooksLibraryProps> = (
                     const prog = progressByChapterId[chapter.id];
                     const isDone = prog?.status === 'done';
                     const isInClass = chapter.id === inClassChapterId;
-                    const accessible = canStudentAccessChapter(
-                      book.level_key,
-                      chapter.chapter_number,
-                      grammarInfo,
-                      isDone
-                    );
+                    const accessible =
+                      unlockAll ||
+                      canStudentAccessChapter(
+                        book.level_key,
+                        chapter.chapter_number,
+                        grammarInfo,
+                        isDone
+                      );
                     const prevChapter = idx > 0 ? bookChapters[idx - 1] : null;
                     const prevDone = prevChapter
                       ? progressByChapterId[prevChapter.id]?.status === 'done'

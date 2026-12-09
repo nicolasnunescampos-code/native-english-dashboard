@@ -15,7 +15,6 @@ import StudentMaterials from "./pages/student/StudentMaterials";
 import StudentAnnouncements from "./pages/student/StudentAnnouncements";
 import StudentVideos from "./pages/student/StudentVideos";
 import StudentVideoCourse from "./pages/student/StudentVideoCourse";
-import StudentAudios from "./pages/student/StudentAudios";
 import StudentRules from "./pages/student/StudentRules";
 import StudentProfile from "./pages/student/StudentProfile";
 import StudentRecuperations from "./pages/student/StudentRecuperations";
@@ -143,7 +142,6 @@ const AppRoutes = () => {
       <Route path="/student/announcements" element={<ProtectedRoute allowedRoles={['student']}><DashboardLayout><StudentAnnouncements /></DashboardLayout></ProtectedRoute>} />
       <Route path="/student/videos" element={<Navigate to="/student/video-course" replace />} />
       <Route path="/student/video-course" element={<ProtectedRoute allowedRoles={['student']}><DashboardLayout hideHeader={true} hideSidebar={true}><StudentVideoCourse /></DashboardLayout></ProtectedRoute>} />
-      <Route path="/student/audios" element={<ProtectedRoute allowedRoles={['student']}><DashboardLayout hideHeader={true}><StudentAudios /></DashboardLayout></ProtectedRoute>} />
       <Route path="/student/messages" element={<ProtectedRoute allowedRoles={['student']}><DashboardLayout hideHeader={true}><Messages /></DashboardLayout></ProtectedRoute>} />
       <Route path="/student/rules" element={<ProtectedRoute allowedRoles={['student']}><DashboardLayout><StudentRules /></DashboardLayout></ProtectedRoute>} />
       <Route path="/student/profile" element={<ProtectedRoute allowedRoles={['student']}><DashboardLayout><StudentProfile /></DashboardLayout></ProtectedRoute>} />
@@ -164,7 +162,6 @@ const AppRoutes = () => {
       <Route path="/teacher/materials" element={<ProtectedRoute allowedRoles={['teacher']}><DashboardLayout><TeacherMaterials /></DashboardLayout></ProtectedRoute>} />
       <Route path="/teacher/videos" element={<Navigate to="/teacher/video-course" replace />} />
       <Route path="/teacher/video-course" element={<ProtectedRoute allowedRoles={['teacher']}><DashboardLayout hideHeader={true} hideSidebar={true}><StudentVideoCourse /></DashboardLayout></ProtectedRoute>} />
-      <Route path="/teacher/audios" element={<ProtectedRoute allowedRoles={['teacher']}><DashboardLayout hideHeader={true}><StudentAudios /></DashboardLayout></ProtectedRoute>} />
       <Route path="/teacher/messages" element={<ProtectedRoute allowedRoles={['teacher']}><DashboardLayout hideHeader={true}><Messages /></DashboardLayout></ProtectedRoute>} />
       <Route path="/teacher/rules" element={<ProtectedRoute allowedRoles={['teacher']}><DashboardLayout><TeacherRules /></DashboardLayout></ProtectedRoute>} />
       <Route path="/teacher/profile" element={<ProtectedRoute allowedRoles={['teacher']}><DashboardLayout><TeacherProfile /></DashboardLayout></ProtectedRoute>} />
