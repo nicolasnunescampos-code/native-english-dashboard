@@ -1095,8 +1095,13 @@ export const ChapterReader: React.FC<ChapterReaderProps> = ({
 
                 return (
                   <div key={item.id} className="space-y-1">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                      <span className="text-[14px] sm:text-[15px] text-zinc-800 dark:text-zinc-200 shrink-0">
+                    <div
+                      className={cn(
+                        'flex flex-col gap-1.5',
+                        item.question.length <= 35 && 'sm:flex-row sm:items-center sm:gap-2'
+                      )}
+                    >
+                      <span className="text-[14px] sm:text-[15px] text-zinc-800 dark:text-zinc-200">
                         {renderFormattedInline(item.question)}
                       </span>
                       <div className="relative flex-1 min-w-[200px]">
